@@ -103,15 +103,17 @@ Steps 5 and 6 differ only in the amount, which is the point: the program refused
 | --- | --- | --- |
 | `GUARDIAN_PROVIDER` | `gemini` | `gemini`, or `openai` for any OpenAI-compatible endpoint |
 | `GUARDIAN_API_KEY` | — | comma-separated list; keys are tried in order |
-| `GUARDIAN_MODEL` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.6-flash` | comma-separated, tried in order |
+| `GUARDIAN_MODEL` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash` | comma-separated, tried in order |
 | `GUARDIAN_API_URL` | Gemini v1beta / Command Code | override the endpoint |
 
 Design decisions worth knowing:
 
-- **Thinking is disabled** (`thinkingBudget: 0`). Without it the free tier spends up to a minute
-  reasoning about a four-field extraction; with it, a compile takes about a second.
-- **Fastest model first.** `gemini-3.6-flash` can take 24s on some inputs even with thinking off,
-  so `gemini-3.1-flash-lite` leads.
+- **Thinking is disabled where possible.** Without it the free tier can spend a minute reasoning
+  about a four-field extraction; with it, a compile takes about a second. `gemini-3.5-flash-lite`
+  rejects an explicit budget outright, so the route retries without the field when it sees
+  `INVALID_ARGUMENT` — otherwise that model would fail on every call.
+- **`gemini-3.5-flash-lite` leads.** It is the best balance measured here: correct on rules,
+  refusals and freeze, in 0.8–2s.
 - **Two keys, several models, one 12-second deadline.** Free-tier Gemini returns 503 under load, so
   the route rotates keys and models but never runs past the deadline.
 - **A non-rule is refused, not guessed.** "transfer 0.5 SOL to my friend" is an instruction to move

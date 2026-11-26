@@ -31,7 +31,7 @@ function list(value: string | undefined): string[] {
 
 const KEYS = list(process.env.GUARDIAN_API_KEY ?? process.env.COMMAND_CODE_API_KEY);
 const MODELS = list(
-  process.env.GUARDIAN_MODEL ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.6-flash",
+  process.env.GUARDIAN_MODEL ?? "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash",
 );
 
 const SYSTEM_PROMPT = `You convert a treasury RULE written in plain language into a strict JSON policy for a Solana vault program.
@@ -111,34 +111,44 @@ function extractJson(content: string): ModelReply {
 }
 
 async function askGemini(key: string, model: string, text: string): Promise<ModelReply> {
-  const response = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text }] }],
-      generationConfig: {
-        temperature: 0,
-        responseMimeType: "application/json",
-        // Without this the free tier spends up to a minute thinking about a
-        // four-field extraction. Turning it off takes the call to ~1s.
-        thinkingConfig: { thinkingBudget: 0 },
-      },
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
+  // Not every Flash-Lite model accepts an explicit thinking budget: 3.5 rejects
+  // `thinkingBudget: 0` with INVALID_ARGUMENT, while 3.1 accepts it. Retrying
+  // without the field keeps both working instead of silently dropping a model.
+  for (const generationConfig of [
+    { temperature: 0, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } },
+    { temperature: 0, responseMimeType: "application/json" },
+  ]) {
+    const response = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text }] }],
+        generationConfig,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
 
-  if (!response.ok) {
+    if (response.ok) {
+      const payload = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const content =
+        payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+      return extractJson(content);
+    }
+
     const detail = await response.text().catch(() => "");
-    throw new Error(`${model} HTTP ${response.status} ${detail.slice(0, 100)}`);
+    // A rejected thinkingConfig is worth retrying without it; anything else
+    // (503 under load, auth, quota) will not be fixed by dropping the field.
+    const rejectsThinkingConfig =
+      response.status === 400 && detail.includes("INVALID_ARGUMENT");
+    if (!rejectsThinkingConfig) {
+      throw new Error(`${model} HTTP ${response.status} ${detail.slice(0, 100)}`);
+    }
   }
 
-  const payload = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const content =
-    payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
-  return extractJson(content);
+  throw new Error(`${model} rejected every request shape`);
 }
 
 async function askOpenAi(key: string, model: string, text: string): Promise<ModelReply> {
