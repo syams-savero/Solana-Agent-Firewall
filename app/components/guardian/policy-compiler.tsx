@@ -20,6 +20,7 @@ export function PolicyCompiler({
   const [text, setText] = useState(EXAMPLES[0]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PolicyDraft | null>(null);
+  const [model, setModel] = useState<string | null>(null);
 
   const compile = async () => {
     setLoading(true);
@@ -33,18 +34,23 @@ export function PolicyCompiler({
         draft?: PolicyDraft;
         error?: string;
         degraded?: boolean;
+        model?: string;
       };
 
       if (!res.ok || !payload.draft) {
-        toast.error(payload.error ?? "Could not turn that into a policy.");
+        toast.error(payload.error ?? "Could not turn that into a policy.", {
+          duration: 7000,
+        });
         setResult(null);
+        setModel(null);
         return;
       }
 
       setResult(payload.draft);
+      setModel(payload.model ?? null);
       onDraft(payload.draft);
       if (payload.degraded) {
-        toast.warning("Model unavailable — read locally instead.", {
+        toast.warning("Read without the model", {
           description: "The rule was parsed by the deterministic fallback.",
         });
       }
@@ -100,7 +106,7 @@ export function PolicyCompiler({
               Compiled policy
             </p>
             <span className="rounded-full bg-background px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
-              {result.source === "model" ? "model" : "fallback parser"}
+              {result.source === "model" ? (model ?? "model") : "fallback parser"}
             </span>
           </div>
 

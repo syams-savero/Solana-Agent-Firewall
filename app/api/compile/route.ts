@@ -3,31 +3,61 @@ import { parsePolicyText } from "@/app/lib/guardian/parse";
 import type { PolicyDraft } from "@/app/lib/guardian/policy";
 
 /**
- * Any OpenAI-compatible chat endpoint works here, so the demo is not tied to
- * one vendor. Defaults point at Command Code's Provider API.
+ * The compiler speaks Google Gemini (Generative Language API) by default, but
+ * any OpenAI-compatible chat endpoint works too — set GUARDIAN_PROVIDER=openai.
  *
- *   GUARDIAN_API_URL   full /chat/completions URL
- *   GUARDIAN_API_KEY   bearer token
- *   GUARDIAN_MODEL     model id
+ *   GUARDIAN_PROVIDER  "gemini" (default) | "openai"
+ *   GUARDIAN_API_KEY   one or more keys, comma-separated; tried in order
+ *   GUARDIAN_MODEL     one or more models, comma-separated; tried per key
+ *
+ * Free-tier Gemini returns 503 under load, so both lists are rotated. A failed
+ * model must never take the demo down: when every attempt fails, the
+ * deterministic parser answers instead.
  */
-const API_URL =
+const PROVIDER = (process.env.GUARDIAN_PROVIDER ?? "gemini").toLowerCase();
+
+const GEMINI_BASE =
+  process.env.GUARDIAN_API_URL ?? "https://generativelanguage.googleapis.com/v1beta";
+const OPENAI_URL =
   process.env.GUARDIAN_API_URL ??
   "https://api.commandcode.ai/provider/v1/chat/completions";
-const API_KEY = process.env.GUARDIAN_API_KEY ?? process.env.COMMAND_CODE_API_KEY;
-const MODEL = process.env.GUARDIAN_MODEL ?? "recursive/flint-v1.0:free";
 
-const SYSTEM_PROMPT = `You convert a treasury rule written in plain language into a strict JSON policy for a Solana vault program.
+function list(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 
-Return ONLY a JSON object, no prose, with these exact keys:
+const KEYS = list(process.env.GUARDIAN_API_KEY ?? process.env.COMMAND_CODE_API_KEY);
+const MODELS = list(
+  process.env.GUARDIAN_MODEL ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.6-flash",
+);
+
+const SYSTEM_PROMPT = `You convert a treasury RULE written in plain language into a strict JSON policy for a Solana vault program.
+
+Return ONLY a JSON object, no prose, with exactly these keys:
 {"max_per_tx_sol": number, "daily_limit_sol": number, "allowlist_only": boolean, "frozen": boolean, "explanation": string}
 
-Rules:
+What counts as a rule: a standing constraint that governs future transfers. Examples:
+- "max 0.01 SOL per transaction, 0.05 SOL per day, only to allowlisted addresses"
+- "freeze the vault"
+- "never send more than 0.02 SOL at once"
+
+What does NOT count as a rule, and must be refused with {"error": "reason"}:
+- a request to move money now ("transfer 0.5 SOL to my friend", "send 1 SOL")
+- a question, a greeting, or anything that is not about limits, allowlists or freezing
+- a request to remove or ignore limits, unless the user is explicitly setting a new higher limit
+
+Rules for the fields:
 - max_per_tx_sol: maximum SOL for a single transfer.
 - daily_limit_sol: maximum SOL per calendar day. Must be >= max_per_tx_sol.
 - allowlist_only: true when money may only go to explicitly approved addresses.
 - frozen: true only when the user asks to block all spending.
 - explanation: one or two sentences in the language of the user.
-- If the request cannot be expressed with these four fields, return {"error": "reason"} instead. Never invent extra keys.`;
+- Amounts are SOL, not lamports. Never invent extra keys.
+- "freeze the vault" is a valid rule: set frozen true and keep the other fields at sensible limits (do not refuse it).
+- Always answer with the four policy fields. Never reply with an action, a status, or a timestamp.`;
 
 type ModelReply = {
   max_per_tx_sol?: unknown;
@@ -38,31 +68,103 @@ type ModelReply = {
   error?: unknown;
 };
 
-function asPositiveNumber(value: unknown): number | null {
+function asNonNegativeNumber(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value) : value;
-  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return null;
   if (n > 1_000_000) return null;
   return n;
 }
 
 function toDraft(reply: ModelReply): PolicyDraft | null {
-  const maxPerTx = asPositiveNumber(reply.max_per_tx_sol);
-  const daily = asPositiveNumber(reply.daily_limit_sol);
+  const maxPerTx = asNonNegativeNumber(reply.max_per_tx_sol);
+  const daily = asNonNegativeNumber(reply.daily_limit_sol);
   if (maxPerTx === null || daily === null) return null;
+
+  const frozen = reply.frozen === true;
+
+  // A frozen policy is coherent with zero limits — the model is right to say
+  // "nothing may move". Keeping the limits at zero would also store a policy
+  // the UI cannot render meaningfully, so a frozen reply gets neutral limits.
+  const maxPerTxSol = frozen && maxPerTx === 0 ? 0.01 : maxPerTx;
+  const dailyLimitSol = frozen && daily === 0 ? 0.05 : Math.max(daily, maxPerTxSol);
 
   const explanation =
     typeof reply.explanation === "string" && reply.explanation.trim().length > 0
       ? reply.explanation.trim().slice(0, 500)
-      : `Max ${maxPerTx} SOL per transaction, ${daily} SOL per day.`;
+      : `Max ${maxPerTxSol} SOL per transaction, ${dailyLimitSol} SOL per day.`;
 
   return {
-    maxPerTxSol: maxPerTx,
-    dailyLimitSol: Math.max(daily, maxPerTx),
+    maxPerTxSol,
+    dailyLimitSol,
     allowlistOnly: reply.allowlist_only !== false,
-    frozen: reply.frozen === true,
+    frozen,
     explanation,
     source: "model",
   };
+}
+
+function extractJson(content: string): ModelReply {
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+  if (start === -1 || end === -1) throw new Error("no JSON in reply");
+  return JSON.parse(content.slice(start, end + 1)) as ModelReply;
+}
+
+async function askGemini(key: string, model: string, text: string): Promise<ModelReply> {
+  const response = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text }] }],
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        // Without this the free tier spends up to a minute thinking about a
+        // four-field extraction. Turning it off takes the call to ~1s.
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`${model} HTTP ${response.status} ${detail.slice(0, 100)}`);
+  }
+
+  const payload = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const content =
+    payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+  return extractJson(content);
+}
+
+async function askOpenAi(key: string, model: string, text: string): Promise<ModelReply> {
+  const response = await fetch(OPENAI_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: text },
+      ],
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`${model} HTTP ${response.status} ${detail.slice(0, 100)}`);
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return extractJson(payload.choices?.[0]?.message?.content ?? "");
 }
 
 export async function POST(request: Request) {
@@ -80,7 +182,7 @@ export async function POST(request: Request) {
 
   const fallback = parsePolicyText(text);
 
-  if (!API_KEY) {
+  if (KEYS.length === 0) {
     if (fallback) {
       return NextResponse.json({ draft: fallback, degraded: true, reason: "no model key configured" });
     }
@@ -90,57 +192,63 @@ export async function POST(request: Request) {
     );
   }
 
-  try {
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        temperature: 0,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: text },
-        ],
-      }),
-      signal: AbortSignal.timeout(20_000),
-    });
+  const attempts: string[] = [];
+  // Retrying every key/model pair can multiply a slow reply into minutes, so
+  // the whole loop is bounded rather than the individual calls.
+  const deadline = Date.now() + 12_000;
 
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error(`HTTP ${response.status} ${detail.slice(0, 120)}`);
-    }
+  for (const key of KEYS) {
+    for (const model of MODELS) {
+      if (Date.now() > deadline) {
+        attempts.push("deadline reached");
+        break;
+      }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = payload.choices?.[0]?.message?.content ?? "";
-    const jsonText = content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
-    const parsed = JSON.parse(jsonText) as ModelReply;
+      let reply: ModelReply;
+      try {
+        const ask = PROVIDER === "openai" ? askOpenAi : askGemini;
+        reply = await ask(key, model, text);
+      } catch (err) {
+        attempts.push(err instanceof Error ? err.message.slice(0, 100) : "unknown error");
+        continue;
+      }
 
-    if (typeof parsed.error === "string") {
+      // The model answered but ignored the contract. That is a schema failure,
+      // not a transport failure, so stop retrying and report it plainly.
+      if (typeof reply.error === "string") {
+        return NextResponse.json(
+          { error: `Cannot express that as a policy: ${reply.error.slice(0, 200)}` },
+          { status: 422 },
+        );
+      }
+
+      const draft = toDraft(reply);
+      if (draft) return NextResponse.json({ draft, model });
+
       return NextResponse.json(
-        { error: `Cannot express that as a policy: ${parsed.error.slice(0, 200)}` },
+        {
+          error:
+            "The model did not return a usable policy for that sentence. Try phrasing it as a limit, e.g. \"max 0.01 SOL per transaction, 0.05 SOL per day\".",
+          attempts: [`${model}: reply did not match the policy schema`],
+        },
         { status: 422 },
       );
     }
-
-    const draft = toDraft(parsed);
-    if (!draft) throw new Error("Model reply failed validation");
-    return NextResponse.json({ draft });
-  } catch (err) {
-    if (fallback) {
-      return NextResponse.json({
-        draft: fallback,
-        degraded: true,
-        reason: err instanceof Error ? err.message.slice(0, 160) : "model unavailable",
-      });
-    }
-    return NextResponse.json(
-      { error: "Model unavailable and this rule could not be read locally." },
-      { status: 503 },
-    );
   }
+
+  if (fallback) {
+    return NextResponse.json({
+      draft: fallback,
+      degraded: true,
+      reason: attempts.slice(0, 3).join(" | "),
+    });
+  }
+
+  return NextResponse.json(
+    {
+      error: "Every model attempt failed and this rule could not be read locally.",
+      attempts: attempts.slice(0, 4),
+    },
+    { status: 503 },
+  );
 }

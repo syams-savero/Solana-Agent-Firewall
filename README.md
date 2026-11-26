@@ -96,19 +96,30 @@ Steps 5 and 6 differ only in the amount, which is the point: the program refused
 
 ### Rule compilation
 
-`/api/compile` turns plain language into the policy object. It calls any OpenAI-compatible endpoint,
-configured through environment variables:
+`/api/compile` turns plain language into the policy object using Gemini
+(`generativelanguage.googleapis.com`, free tier). Configure it with environment variables:
 
-| Variable | Default |
-| --- | --- |
-| `GUARDIAN_API_URL` | `https://api.commandcode.ai/provider/v1/chat/completions` |
-| `GUARDIAN_API_KEY` | falls back to `COMMAND_CODE_API_KEY` |
-| `GUARDIAN_MODEL` | `recursive/flint-v1.0:free` |
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `GUARDIAN_PROVIDER` | `gemini` | `gemini`, or `openai` for any OpenAI-compatible endpoint |
+| `GUARDIAN_API_KEY` | — | comma-separated list; keys are tried in order |
+| `GUARDIAN_MODEL` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.6-flash` | comma-separated, tried in order |
+| `GUARDIAN_API_URL` | Gemini v1beta / Command Code | override the endpoint |
 
-When no key is configured, or the request fails, a deterministic parser takes over and the UI labels
-the result as `fallback parser`. A rule that cannot be read is refused rather than guessed — a wrong
-policy is worse than no policy. This path is not a stub: it is what the app uses today, since the
-Command Code key on this machine has no Provider API credits.
+Design decisions worth knowing:
+
+- **Thinking is disabled** (`thinkingBudget: 0`). Without it the free tier spends up to a minute
+  reasoning about a four-field extraction; with it, a compile takes about a second.
+- **Fastest model first.** `gemini-3.6-flash` can take 24s on some inputs even with thinking off,
+  so `gemini-3.1-flash-lite` leads.
+- **Two keys, several models, one 12-second deadline.** Free-tier Gemini returns 503 under load, so
+  the route rotates keys and models but never runs past the deadline.
+- **A non-rule is refused, not guessed.** "transfer 0.5 SOL to my friend" is an instruction to move
+  money, not a policy; it returns 422 with a reason. So does small talk.
+- **The parser is a real fallback.** If every model attempt fails, the deterministic parser answers
+  and the UI labels the result `fallback parser`. A rule it cannot read is refused.
+- **A frozen rule is complete.** The model returns zero limits alongside `frozen: true`; the route
+  normalises that to neutral limits so the UI has something coherent to display.
 
 ## Verify the enforcement yourself
 
