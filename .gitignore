@@ -47,3 +47,6 @@ next-env.d.ts
 
 # solana local validator
 test-ledger/
+
+# local tool preferences (not part of the project)
+.commandcode/
