@@ -7,6 +7,8 @@ const MAX_SOL = 1_000_000;
  * Deterministic fallback used when no model is available. It only understands
  * the shapes the demo needs — a rule it cannot read must be refused, never
  * guessed, because a wrong policy is worse than no policy.
+ *
+ * Input may be English or Indonesian; the output is always English.
  */
 export function parsePolicyText(
   text: string,
@@ -93,10 +95,10 @@ export function parsePolicyText(
     allowlistOnly: allowlist,
     frozen: isFrozen,
     explanation:
-      `Dibaca tanpa model: maksimal ${maxPerTxSol} SOL per transaksi, ` +
-      `${dailyLimitSol} SOL per hari` +
-      (allowlist ? ", hanya ke alamat yang diizinkan" : "") +
-      (isFrozen ? ", vault dibekukan" : "") +
+      `Read without a model: max ${maxPerTxSol} SOL per transaction, ` +
+      `${dailyLimitSol} SOL per day` +
+      (allowlist ? ", only to approved addresses" : "") +
+      (isFrozen ? ", vault frozen" : "") +
       ".",
     source: "parser",
   };

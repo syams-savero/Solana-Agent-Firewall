@@ -15,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Solana dApp Starter",
-  description: "A minimal Next.js starter powered by @solana/kit",
+  title: "Agent Vault — on-chain spending limits for AI agents",
+  description:
+    "AI agents hold their own Solana wallet and pay on their own. What they may spend is enforced by an on-chain policy account, not by a prompt.",
   icons: {
     icon: "/icon.svg",
     shortcut: "/icon.svg",

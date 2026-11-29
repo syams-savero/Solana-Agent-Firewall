@@ -33,7 +33,7 @@ type Attempt = {
   pendingRecipient?: string;
 };
 
-const EXAMPLES = ["bayar 0.002 SOL ke ", "bayar 0.05 SOL ke ", "bekukan vault"];
+const EXAMPLES = ["pay 0.002 SOL to ", "pay 0.05 SOL to ", "freeze the vault"];
 
 export function AgentConsole({
   agent,
@@ -289,7 +289,7 @@ export function AgentConsole({
         onChange={(event) => setText(event.target.value)}
         rows={2}
         disabled={busy}
-        placeholder="bayar 0.002 SOL ke <alamat penjual>"
+        placeholder="pay 0.002 SOL to <recipient address>"
         className="w-full resize-none rounded-lg border border-border-low bg-background px-4 py-3 font-mono text-sm outline-none transition focus:border-foreground/30 disabled:opacity-50"
       />
 

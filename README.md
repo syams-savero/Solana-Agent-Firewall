@@ -99,11 +99,11 @@ refuses every other destination.
 only its network-fee budget; it never holds the owner key, and the money it spends comes from the
 vault.
 
-**4 · Tell the agent to pay.** Type an instruction such as `bayar 0.002 SOL ke <address>`. The agent
+**4 · Tell the agent to pay.** Type an instruction such as `pay 0.002 SOL to <address>`. The agent
 decides, signs and submits on its own. Then try:
 
-- `bayar 0.05 SOL ke <address>` → refused with `PerTxLimitExceeded`
-- `bayar 0.002 SOL ke <a new address>` → refused with `RecipientNotAllowed`, and the console offers
+- `pay 0.05 SOL to <address>` → refused with `PerTxLimitExceeded`
+- `pay 0.002 SOL to <a new address>` → refused with `RecipientNotAllowed`, and the console offers
   an **Owner: allowlist …** button so the demo is not a dead end
 
 Those refusals are the point: the _agent_ attempted the payment and the _program_ refused it. Neither

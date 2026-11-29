@@ -10,9 +10,9 @@ import {
 } from "../../lib/guardian/policy";
 
 const EXAMPLES = [
-  "maksimal 0.01 SOL per transaksi, 0.05 SOL per hari, hanya ke alamat yang sudah saya izinkan",
-  "jangan kirim lebih dari 0.02 SOL sekali kirim, batas harian 0.1 SOL",
-  "bekukan vault",
+  "max 0.01 SOL per transaction, 0.05 SOL per day, only to addresses I approve",
+  "never send more than 0.02 SOL at once, daily limit 0.1 SOL",
+  "freeze the vault",
 ];
 
 type Form = {
@@ -230,7 +230,7 @@ export function PolicyCompiler({
           rows={2}
           disabled={loading}
           className="w-full resize-none rounded-lg border border-border-low bg-background px-4 py-3 text-sm outline-none transition focus:border-foreground/30 disabled:opacity-50"
-          placeholder="maksimal 0.01 SOL per transaksi..."
+          placeholder="max 0.01 SOL per transaction..."
         />
 
         <div className="flex flex-wrap gap-2">
