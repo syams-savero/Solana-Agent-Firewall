@@ -1,6 +1,15 @@
 {
   "name": "agent-vault",
   "description": "Spending limits for AI agents, enforced by a Solana program",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/syams-savero/Solana-Agent-Firewall.git"
+  },
+  "homepage": "https://github.com/syams-savero/Solana-Agent-Firewall#readme",
+  "engines": {
+    "node": ">=20"
+  },
   "keywords": [
     "anchor",
     "kit",
@@ -10,16 +19,6 @@
     "tailwind",
     "typescript"
   ],
-  "create-solana-dapp": {
-    "rename": {
-      "scaffold": {
-        "to": "{{name}}",
-        "paths": [
-          "app"
-        ]
-      }
-    }
-  },
   "version": "0.0.0",
   "private": true,
   "scripts": {

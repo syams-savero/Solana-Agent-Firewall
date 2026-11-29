@@ -1,10 +1,45 @@
 # Agent Vault
 
+> **Status: hackathon demo. Devnet only. Not audited.** Do not put real funds in it.
+> MIT licensed — see [LICENSE](./LICENSE).
+
 An AI agent holds its own Solana wallet and pays on its own. What it may spend is not a line in a
 prompt — it is a policy account enforced by an on-chain program. When the agent asks for more than
 the policy allows, the transfer fails before any funds move, and the failure is permanent on-chain.
 
 Built for the Dev3pack hackathon, Solana global tracks.
+
+## Quick start
+
+```bash
+git clone https://github.com/syams-savero/Solana-Agent-Firewall.git
+cd Solana-Agent-Firewall
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 and switch to devnet.
+
+**No API key is required.** Without one the app still runs: a deterministic parser reads simple rules
+like "max 0.01 SOL per transaction, 0.05 SOL per day". For free-form sentences, copy the env template
+and add a Gemini key:
+
+```bash
+cp .env.example .env.local   # then set GUARDIAN_API_KEY
+```
+
+You will need a browser wallet with a little devnet SOL — https://faucet.solana.com.
+
+## Requirements
+
+| Tool                              | Needed for                            |
+| --------------------------------- | ------------------------------------- |
+| Node.js 20+ and npm 10+           | running the web app                   |
+| A Solana wallet (Wallet Standard) | signing owner transactions in the UI  |
+| Rust, Solana CLI, Anchor CLI      | rebuilding or redeploying the program |
+
+The web app alone does not need Rust or the Solana CLI — the generated client in `app/generated/vault`
+is committed.
 
 ## The problem
 
@@ -68,22 +103,19 @@ not hand-written, and not the template's example program.
 | `allow_recipient(recipient)`  | authority | add to the on-chain allowlist (max 8) |
 | `revoke_recipient(recipient)` | authority | remove from the allowlist             |
 | `deposit(amount)`             | anyone    | fund the vault                        |
-| `pay(amount)`                 | agent     | the only way funds leave              |
+| `pay(amount)`                 | agent     | the only way the agent can move funds |
 | `close_vault()`               | authority | return rent and remaining lamports    |
+
+`close_vault` is the owner taking the vault down, not a payment. The claim this project makes is
+narrower: **the agent** cannot move funds outside the policy while the vault exists.
 
 Errors are part of the product surface, because the demo leans on them:
 `PolicyFrozen`, `PerTxLimitExceeded`, `DailyLimitExceeded`, `RecipientNotAllowed`,
 `Unauthorized`, `InsufficientFunds`, `InvalidAmount`, `AllowlistFull`, `AlreadyAllowed`.
 
-## Run it
+## The demo flow
 
-```bash
-npm install
-npm run dev
-```
-
-Open http://localhost:3000, switch to devnet, connect a wallet with a little devnet SOL
-(https://faucet.solana.com). The page is a single numbered flow:
+Connect a wallet with a little devnet SOL. The page is a single numbered flow.
 
 **1 · Set the spending rule.** The form shows the four fields the program actually stores:
 `max per transaction`, `allowlist only`, `frozen`, and (under _Advanced_) the `daily allowance`.
@@ -197,15 +229,20 @@ RPC, wallet or SOL. They assert each rule independently:
 | `unfreezing_restores_payments`       | payments resume after unfreezing                  |
 | `vault_cannot_be_drained_below_rent` | repeated maximum payments cannot reap the account |
 
-There is also a devnet smoke test that walks the same flow with real transactions:
+There is also a devnet smoke test that walks part of the same flow with real transactions:
 
 ```bash
 npm run verify:onchain
 ```
 
-It prints the signature of every step. Note that the public devnet RPC rate-limits hard, so the
-script retries with backoff — the LiteSVM tests above are the reliable path when you just want
-proof.
+It prints the signature of every step. It covers init, deposit, an unknown recipient, allowlisting,
+the per-tx limit, a successful payment, a wrong signer, freeze, and a payment while frozen. It does
+**not** cover the daily limit, insufficient funds, allowlist-full, `set_agent` or `revoke_recipient` —
+the LiteSVM tests above are the broader check.
+
+Note that the public devnet RPC rate-limits hard, so the script retries with backoff. It also closes
+any existing vault owned by the keypair in `~/.config/solana/id.json`, so do not point it at a wallet
+whose vault you want to keep.
 
 ## Rebuild the program
 
@@ -222,6 +259,28 @@ npm run codama:js      # regenerate app/generated/vault from the new IDL
 Note for future changes: the vault is a program-owned account that holds data, so the System Program
 refuses a CPI transfer from it ("`from` must not carry data"). `pay` moves lamports directly instead.
 
+## Security
+
+This is a hackathon demo. Read this before pointing it at anything valuable.
+
+- **Not audited.** No third-party review has been done. Treat the program as experimental.
+- **Devnet only.** The documented deployment is devnet. There is no per-cluster program registry, so
+  selecting another cluster in the UI points at the same program ID.
+- **The agent key lives in `localStorage`.** A script on the same origin, or an XSS, can read it.
+  That is acceptable for a demo, not for custody. Any production version needs a signer that is not
+  extractable from the browser.
+- **The allowlist caps at 8 addresses**, hardcoded in `VAULT_SPACE`. Raising it needs a program
+  change and a redeploy, and existing vaults would have to be re-created.
+- **Only native SOL moves.** There is no SPL token support and no DEX integration. "Buying something"
+  in the demo means paying SOL to an address; it is not a swap.
+- **The owner can close the vault** and take every remaining lamport via `close_vault`. That is the
+  authority's right, not a bug — the policy constrains the _agent_, not the owner.
+- **`allowlist only = no` removes the main protection.** With it off, a hijacked agent can pay any
+  address within the limits instead of only the addresses you approved.
+
+If you find something that could put funds at risk, please report it privately rather than opening a
+public issue.
+
 ## What this is not
 
 - It governs **only funds inside the vault**. It cannot freeze an arbitrary wallet.
@@ -233,10 +292,16 @@ refuses a CPI transfer from it ("`from` must not carry data"). `pay` moves lampo
 ## Layout
 
 ```
-anchor/programs/vault/src/lib.rs   the program (policy + enforcement)
-app/generated/vault/               Codama client generated from its IDL
-app/lib/guardian/                  policy types, compiler fallback, wire helpers
-app/api/compile/route.ts           plain language -> policy
-app/components/guardian/           policy compiler, vault panel, agent panel
-scripts/e2e.ts                     devnet verification of every rule
+anchor/programs/vault/src/lib.rs    the program (policy + enforcement)
+anchor/programs/vault/src/tests.rs  the 8 LiteSVM tests
+app/generated/vault/                Codama client generated from the program's IDL
+app/api/compile/route.ts            plain language -> policy
+app/api/agent/command/route.ts      plain language -> one payment
+app/lib/guardian/                   policy types, parser fallback, model access, agent client
+app/components/guardian/            policy form, vault panel, agent panel, agent console
+scripts/e2e.ts                      devnet smoke test
 ```
+
+## License
+
+[MIT](./LICENSE) © 2026 syams-savero
