@@ -41,6 +41,14 @@ You will need a browser wallet with a little devnet SOL — https://faucet.solan
 The web app alone does not need Rust or the Solana CLI — the generated client in `app/generated/vault`
 is committed.
 
+## Submission
+
+- **Track:** Best App Overall
+- **Live demo:** _TBD_
+- **Demo video (< 3 min):** _TBD_
+- **Program (devnet):** `6WSqjQcJnULVVykzVUDF3xNTrFhEqLq1BJjojWupWbP3`
+- **Source:** https://github.com/syams-savero/Solana-Agent-Firewall
+
 ## The problem
 
 Agents are being given money. The spending limit is almost always a sentence in a system prompt.
@@ -80,6 +88,18 @@ owner wallet ──► init_vault / set_policy / allow_recipient / deposit
 The owner and the agent are **different keypairs**. The agent signs and pays its own transaction
 fee, so no owner approval is involved in a payment. The owner only writes policy and funds the
 vault.
+
+## Why Solana
+
+- **Per-payment fees are negligible**, so an agent paying a fraction of a cent for a single
+  transaction is economically sensible. On a chain with meaningful fees, the guardrail would cost
+  more than the payment it protects.
+- **Fast finality** means the agent can act and retry immediately instead of waiting out a long
+  confirmation window.
+- **Accounts are publicly readable**, so the policy that governs an agent can be inspected by anyone
+  without trusting this app or its operator.
+- **One program, one account per owner.** There is no indexer, database, or backend state to keep in
+  sync — the chain is the source of truth.
 
 ## Deployed program
 

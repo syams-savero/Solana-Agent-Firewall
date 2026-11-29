@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { isAddress } from "@solana/kit";
 import { askModel, hasModelKey, type ModelReply } from "@/app/lib/guardian/model";
 
+// Same headroom as /api/compile: a slow provider must still end in a refusal or
+// the deterministic fallback, not a truncated request.
+export const maxDuration = 30;
+
 /**
  * Turns a plain-language instruction into a single payment the agent will sign.
  *

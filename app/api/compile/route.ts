@@ -7,6 +7,10 @@ import {
 } from "@/app/lib/guardian/model";
 import type { PolicyDraft } from "@/app/lib/guardian/policy";
 
+// Gemini can spend ~20s across request shapes before the fallback parser runs.
+// Headroom here keeps a slow provider from being cut off by the platform limit.
+export const maxDuration = 30;
+
 /**
  * Turns a plain-language rule into the four fields the vault program stores.
  * Provider, key and model rotation live in lib/guardian/model. The
