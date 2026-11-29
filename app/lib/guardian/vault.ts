@@ -53,7 +53,7 @@ export function useVault(owner?: Address) {
         allowlist: account.data.allowlist,
       } satisfies VaultView;
     },
-    { refreshInterval: 15_000, revalidateOnFocus: true },
+    { refreshInterval: 15_000, revalidateOnFocus: true }
   );
 
   return { vault: data, isLoading, error, refresh: mutate };

@@ -7,11 +7,13 @@ import { useWallet } from "./lib/wallet/context";
 import { useBalance } from "./lib/hooks/use-balance";
 import { lamportsToSolString } from "./lib/lamports";
 import { ellipsify } from "./lib/explorer";
-import { type PolicyDraft } from "./lib/guardian/policy";
+import { type GuardianPolicy } from "./lib/guardian/policy";
 import { createAgent, loadAgentSeed, restoreAgent } from "./lib/guardian/agent";
 import { PolicyCompiler } from "./components/guardian/policy-compiler";
 import { VaultPanel } from "./components/guardian/vault-panel";
 import { AgentPanel } from "./components/guardian/agent-panel";
+import { AgentConsole } from "./components/guardian/agent-console";
+import { useVault } from "./lib/guardian/vault";
 import { GridBackground } from "./components/grid-background";
 import { ThemeToggle } from "./components/theme-toggle";
 import { ClusterSelect } from "./components/cluster-select";
@@ -26,9 +28,12 @@ export default function Home() {
   const { cluster, getExplorerUrl } = useCluster();
   const address = wallet?.account.address;
   const balance = useBalance(address);
+  // Shared at the page level so the vault panel and the agent console describe
+  // the same account. Two independent useVault() calls would drift apart.
+  const { vault: vaultForConsole, refresh: refreshVault } = useVault(address);
 
   const [agent, setAgent] = useState<KeyPairSigner | null>(null);
-  const [draft, setDraft] = useState<PolicyDraft | null>(null);
+  const [policy, setPolicy] = useState<GuardianPolicy | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -88,7 +93,9 @@ export default function Home() {
 
       <div className="relative z-10">
         <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <span className="text-sm font-semibold tracking-tight">Agent Vault</span>
+          <span className="text-sm font-semibold tracking-tight">
+            Agent Vault
+          </span>
           <div className="flex items-center gap-3">
             <ThemeToggle />
             <ClusterSelect />
@@ -104,10 +111,11 @@ export default function Home() {
               the model cannot override
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-foreground/60">
-              An AI agent holds its own wallet and pays on its own. What it may spend is not a line
-              in a prompt — it is a policy account enforced by a Solana program. When the agent asks
-              for more than the policy allows, the transfer fails before any funds move, and the
-              failure is permanent on-chain.
+              An AI agent holds its own wallet and pays on its own. What it may
+              spend is not a line in a prompt — it is a policy account enforced
+              by a Solana program. When the agent asks for more than the policy
+              allows, the transfer fails before any funds move, and the failure
+              is permanent on-chain.
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-muted">
@@ -119,7 +127,9 @@ export default function Home() {
               >
                 program {ellipsify(PROGRAM_ID, 6)}
               </a>
-              <span>Anchor · devnet · Codama client generated from our IDL</span>
+              <span>
+                Anchor · devnet · Codama client generated from our IDL
+              </span>
             </div>
           </section>
 
@@ -137,8 +147,12 @@ export default function Home() {
               </div>
               <div className="flex items-center gap-3">
                 <span className="font-mono text-lg font-bold tabular-nums">
-                  {balance.lamports != null ? lamportsToSolString(balance.lamports) : "—"}
-                  <span className="ml-1 text-xs font-normal text-muted">SOL</span>
+                  {balance.lamports != null
+                    ? lamportsToSolString(balance.lamports)
+                    : "—"}
+                  <span className="ml-1 text-xs font-normal text-muted">
+                    SOL
+                  </span>
                 </span>
                 {cluster !== "mainnet" && (
                   <button
@@ -152,35 +166,33 @@ export default function Home() {
             </section>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-6">
-              <PolicyCompiler onDraft={setDraft} />
-              <AgentPanel agent={agent} onCreate={handleCreateAgent} onRefresh={() => {}} />
-            </div>
-
-            <div className="space-y-6">
-              <VaultPanel
-                policy={
-                  draft
-                    ? {
-                        maxPerTx: BigInt(Math.round(draft.maxPerTxSol * 1e9)),
-                        dailyLimit: BigInt(Math.round(draft.dailyLimitSol * 1e9)),
-                        allowlistOnly: draft.allowlistOnly,
-                        frozen: draft.frozen,
-                      }
-                    : null
-                }
-                agent={agent}
-              />
-            </div>
+          <div className="space-y-6">
+            <PolicyCompiler onPolicy={setPolicy} />
+            <VaultPanel
+              policy={policy}
+              agent={agent}
+              vault={vaultForConsole ?? null}
+              refresh={refreshVault}
+            />
+            <AgentPanel
+              agent={agent}
+              onCreate={handleCreateAgent}
+              onRefresh={() => {}}
+            />
+            <AgentConsole
+              agent={agent}
+              vault={vaultForConsole ?? null}
+              onDone={refreshVault}
+            />
           </div>
 
           <section className="rounded-2xl border border-border-low bg-card p-6">
             <p className="text-sm font-semibold">What this is not</p>
             <p className="mt-2 max-w-3xl text-xs leading-relaxed text-muted">
-              The vault only governs funds it holds. It cannot freeze an arbitrary wallet, and it
-              does not audit the agent&apos;s model. The claim is narrower and testable: money that
-              lives in this vault cannot leave it in a way the on-chain policy forbids, no matter
+              The vault only governs funds it holds. It cannot freeze an
+              arbitrary wallet, and it does not audit the agent&apos;s model.
+              The claim is narrower and testable: money that lives in this vault
+              cannot leave it in a way the on-chain policy forbids, no matter
               what the agent was told to do.
             </p>
           </section>

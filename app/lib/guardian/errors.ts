@@ -3,15 +3,18 @@
 const MESSAGES: Record<number, { title: string; detail: string }> = {
   6000: {
     title: "PolicyFrozen",
-    detail: "The vault policy is frozen. No transfer can leave until the owner unfreezes it.",
+    detail:
+      "The vault policy is frozen. No transfer can leave until the owner unfreezes it.",
   },
   6001: {
     title: "PerTxLimitExceeded",
-    detail: "The amount is larger than the per-transaction limit written on-chain.",
+    detail:
+      "The amount is larger than the per-transaction limit written on-chain.",
   },
   6002: {
     title: "DailyLimitExceeded",
-    detail: "The amount would exceed what is left of today's on-chain spending limit.",
+    detail:
+      "The amount would exceed what is left of today's on-chain spending limit.",
   },
   6003: {
     title: "RecipientNotAllowed",
@@ -56,7 +59,9 @@ export function readPolicyViolation(error: unknown): PolicyViolation | null {
     const numeric = Number(code);
     if (
       haystack.includes(`Error Number: ${code}`) ||
-      haystack.includes(`custom program error: 0x${(0x1770 + (numeric - 6000)).toString(16)}`) ||
+      haystack.includes(
+        `custom program error: 0x${(0x1770 + (numeric - 6000)).toString(16)}`
+      ) ||
       haystack.includes(message.title)
     ) {
       return { code: numeric, ...message };
@@ -71,7 +76,9 @@ export function describeAnyError(error: unknown): string {
 
   const msg = String((error as { message?: string })?.message ?? error);
   if (/blockhash/i.test(msg)) return "The blockhash expired. Try again.";
-  if (/insufficient/i.test(msg)) return "Not enough SOL in the wallet to pay for this transaction.";
-  if (/User rejected|rejected the request/i.test(msg)) return "Rejected in the wallet.";
+  if (/insufficient/i.test(msg))
+    return "Not enough SOL in the wallet to pay for this transaction.";
+  if (/User rejected|rejected the request/i.test(msg))
+    return "Rejected in the wallet.";
   return msg.split("\n")[0].slice(0, 200);
 }

@@ -14,7 +14,17 @@ export const DEFAULT_POLICY: GuardianPolicy = {
   frozen: false,
 };
 
+/** Above this, amounts stop being meaningful for a demo vault. */
+const MAX_SOL = 1_000_000;
+
+/**
+ * Throws instead of silently producing 0n or a RangeError. `Number("")` is 0,
+ * `Number("abc")` is NaN, and any Infinity reaching BigInt() throws.
+ */
 export function solToLamports(sol: number): bigint {
+  if (!Number.isFinite(sol) || sol < 0 || sol > MAX_SOL) {
+    throw new Error(`Invalid SOL amount: ${sol}`);
+  }
   return BigInt(Math.round(sol * Number(LAMPORTS_PER_SOL)));
 }
 
@@ -49,7 +59,9 @@ export function draftToPolicy(draft: PolicyDraft): GuardianPolicy {
   };
 }
 
-export function policyToDraft(policy: GuardianPolicy): Omit<PolicyDraft, "explanation" | "source"> {
+export function policyToDraft(
+  policy: GuardianPolicy
+): Omit<PolicyDraft, "explanation" | "source"> {
   return {
     maxPerTxSol: lamportsToSol(policy.maxPerTx),
     dailyLimitSol: lamportsToSol(policy.dailyLimit),

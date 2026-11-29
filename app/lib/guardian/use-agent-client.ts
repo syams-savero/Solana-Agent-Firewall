@@ -23,6 +23,6 @@ export function useAgentClient(agent: KeyPairSigner | null) {
             payer: agent,
           })
         : null,
-    [cluster, agent],
+    [cluster, agent]
   );
 }

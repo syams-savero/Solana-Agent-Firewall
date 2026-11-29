@@ -17,7 +17,10 @@ import {
 } from "../app/generated/vault";
 
 const KEYPAIR_PATH = process.env.HOME + "/.config/solana/id.json";
-const RPC_URL = process.env.SENTINEL_RPC_URL ?? process.env.GUARDIAN_RPC_URL ?? "https://api.devnet.solana.com";
+const RPC_URL =
+  process.env.SENTINEL_RPC_URL ??
+  process.env.GUARDIAN_RPC_URL ??
+  "https://api.devnet.solana.com";
 
 const POLICY = {
   maxPerTx: 10_000_000n, // 0.01 SOL
@@ -43,11 +46,12 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 8): Promise<T> {
       // error instead, and that must never be retried.
       const policyRejection = /AnchorError|Error Code:/.test(text);
       const retryable =
-        !policyRejection && /429|rate|estimate the compute unit|timeout/i.test(text);
+        !policyRejection &&
+        /429|rate|estimate the compute unit|timeout/i.test(text);
       if (!retryable) throw err;
       const wait = Math.min(2_000 * 2 ** i, 30_000);
       console.log(
-        `   transient RPC error, retrying in ${Math.round(wait / 1000)}s… (${text.slice(0, 120).replace(/\s+/g, " ")})`,
+        `   transient RPC error, retrying in ${Math.round(wait / 1000)}s… (${text.slice(0, 120).replace(/\s+/g, " ")})`
       );
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -86,7 +90,10 @@ async function main() {
   const impostor = await generateKeyPairSigner();
 
   const send = async (ix: unknown) =>
-    withRetry(async () => (await client.sendTransaction([ix as never])).context.signature);
+    withRetry(
+      async () =>
+        (await client.sendTransaction([ix as never])).context.signature
+    );
 
   const [vaultPda] = await findVaultPda({ authority: authority.address });
 
@@ -98,25 +105,40 @@ async function main() {
   const existing = await withRetry(() => fetchMaybeVault(client.rpc, vaultPda));
   if (existing.exists) {
     console.log("\n[reset] close the previous vault, then create a fresh one");
-    console.log("   sig:", await send(getCloseVaultInstruction({
-      authority,
-      vault: vaultPda,
-    })));
+    console.log(
+      "   sig:",
+      await send(
+        getCloseVaultInstruction({
+          authority,
+          vault: vaultPda,
+        })
+      )
+    );
   }
 
   console.log("\n[1] init_vault (policy written on-chain)");
-  console.log("   sig:", await send(await getInitVaultInstructionAsync({
-    authority,
-    agent: agent.address,
-    policy: POLICY,
-  })));
+  console.log(
+    "   sig:",
+    await send(
+      await getInitVaultInstructionAsync({
+        authority,
+        agent: agent.address,
+        policy: POLICY,
+      })
+    )
+  );
 
   console.log("[2] deposit 0.04 SOL into vault");
-  console.log("   sig:", await send(getDepositInstruction({
-    funder: authority,
-    vault: vaultPda,
-    amount: 40_000_000n,
-  })));
+  console.log(
+    "   sig:",
+    await send(
+      getDepositInstruction({
+        funder: authority,
+        vault: vaultPda,
+        amount: 40_000_000n,
+      })
+    )
+  );
 
   const expectFail = async (label: string, fn: () => Promise<unknown>) => {
     try {
@@ -130,64 +152,87 @@ async function main() {
 
   console.log("\n[3] agent pays an unknown address (injected instruction)");
   await expectFail("RecipientNotAllowed", async () =>
-    send(getPayInstruction({
-      agent,
-      vault: vaultPda,
-      recipient: recipient.address,
-      amount: 5_000_000n,
-    })),
+    send(
+      getPayInstruction({
+        agent,
+        vault: vaultPda,
+        recipient: recipient.address,
+        amount: 5_000_000n,
+      })
+    )
   );
 
   console.log("[4] owner allowlists the recipient");
-  console.log("   sig:", await send(getAllowRecipientInstruction({
-    authority,
-    vault: vaultPda,
-    recipient: recipient.address,
-  })));
+  console.log(
+    "   sig:",
+    await send(
+      getAllowRecipientInstruction({
+        authority,
+        vault: vaultPda,
+        recipient: recipient.address,
+      })
+    )
+  );
 
   console.log("[5] agent tries 0.03 SOL (over per-tx limit)");
   await expectFail("PerTxLimitExceeded", async () =>
-    send(getPayInstruction({
-      agent,
-      vault: vaultPda,
-      recipient: recipient.address,
-      amount: 30_000_000n,
-    })),
+    send(
+      getPayInstruction({
+        agent,
+        vault: vaultPda,
+        recipient: recipient.address,
+        amount: 30_000_000n,
+      })
+    )
   );
 
   console.log("[6] agent pays 0.005 SOL (allowed)");
-  console.log("   sig:", await send(getPayInstruction({
-    agent,
-    vault: vaultPda,
-    recipient: recipient.address,
-    amount: 5_000_000n,
-  })));
+  console.log(
+    "   sig:",
+    await send(
+      getPayInstruction({
+        agent,
+        vault: vaultPda,
+        recipient: recipient.address,
+        amount: 5_000_000n,
+      })
+    )
+  );
 
   console.log("[7] a different keypair tries to act as the agent");
   await expectFail("Unauthorized", async () =>
-    send(getPayInstruction({
-      agent: impostor,
-      vault: vaultPda,
-      recipient: recipient.address,
-      amount: 1_000_000n,
-    })),
+    send(
+      getPayInstruction({
+        agent: impostor,
+        vault: vaultPda,
+        recipient: recipient.address,
+        amount: 1_000_000n,
+      })
+    )
   );
 
   console.log("[8] owner freezes the policy");
-  console.log("   sig:", await send(getSetPolicyInstruction({
-    authority,
-    vault: vaultPda,
-    policy: { ...POLICY, frozen: true },
-  })));
+  console.log(
+    "   sig:",
+    await send(
+      getSetPolicyInstruction({
+        authority,
+        vault: vaultPda,
+        policy: { ...POLICY, frozen: true },
+      })
+    )
+  );
 
   console.log("[9] agent tries to pay while frozen");
   await expectFail("PolicyFrozen", async () =>
-    send(getPayInstruction({
-      agent,
-      vault: vaultPda,
-      recipient: recipient.address,
-      amount: 1_000_000n,
-    })),
+    send(
+      getPayInstruction({
+        agent,
+        vault: vaultPda,
+        recipient: recipient.address,
+        amount: 1_000_000n,
+      })
+    )
   );
 
   const account = await withRetry(() => fetchMaybeVault(client.rpc, vaultPda));

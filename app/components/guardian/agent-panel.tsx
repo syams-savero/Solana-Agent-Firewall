@@ -54,9 +54,13 @@ export function AgentPanel({
   return (
     <section className="space-y-4 rounded-2xl border border-border-low bg-card p-6">
       <div className="space-y-1">
-        <p className="text-lg font-semibold">The agent</p>
+        <p className="text-lg font-semibold">
+          3 · Give the agent its own budget
+        </p>
         <p className="text-sm text-muted">
-          A separate keypair with its own wallet. It pays its own fees and holds no owner key.
+          A separate keypair with its own wallet. It signs and pays its own
+          network fees, and holds no owner key. This balance is only for fees —
+          the money it spends comes from the vault.
         </p>
       </div>
 
@@ -67,7 +71,10 @@ export function AgentPanel({
               {agent.address}
             </code>
             <span className="font-mono text-sm font-semibold">
-              {agentBalance.lamports != null ? formatSol(agentBalance.lamports) : "—"} SOL
+              {agentBalance.lamports != null
+                ? formatSol(agentBalance.lamports)
+                : "—"}{" "}
+              SOL
             </span>
           </div>
 
@@ -80,7 +87,7 @@ export function AgentPanel({
               Fund agent with 0.005 SOL
             </button>
             <a
-              href={`https://explorer.solana.com/address/${agent.address}?cluster=devnet`}
+              href={getExplorerUrl(`/address/${agent.address}`)}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-lg border border-border-low px-4 py-2 text-sm font-medium transition hover:bg-cream"

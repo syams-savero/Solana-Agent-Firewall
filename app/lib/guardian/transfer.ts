@@ -11,7 +11,7 @@ const SYSTEM_PROGRAM =
 export function buildSolTransfer(
   source: TransactionSigner,
   destination: Address,
-  amount: bigint,
+  amount: bigint
 ): Instruction {
   const data = new Uint8Array(12);
   const view = new DataView(data.buffer);
